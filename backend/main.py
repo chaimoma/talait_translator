@@ -6,6 +6,7 @@ import requests
 from database import Base, engine, get_db, User
 import auth
 from dotenv import load_dotenv
+from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
@@ -29,6 +30,15 @@ class TranslationResponse(BaseModel):
 
 # -------------------- FastAPI App --------------------
 app = FastAPI(title="TalAItTranslator API")
+
+# -------------------- CORS Setup --------------------
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Create database tables if not exist
 Base.metadata.create_all(bind=engine)
@@ -68,6 +78,7 @@ def login(user_data: UserBase, db: Session = DbDep):
     token = auth.create_access_token({"sub": user.username})
     return {"access_token": token, "token_type": "bearer"}
 
+# 3. Translate
 @app.post("/translate", response_model=TranslationResponse)
 def translate(request: TranslationRequest, username: str = UserDep):
     model_url = HF_MODELS.get(request.direction)
@@ -81,14 +92,10 @@ def translate(request: TranslationRequest, username: str = UserDep):
         response = requests.post(model_url, headers=headers, json=payload, timeout=30)
         data = response.json()
 
-        # Case 1: normal response (list)
         if isinstance(data, list):
             translated_text = data[0].get("translation_text", "")
-
-        # Case 2: router sometimes puts it in "outputs"
         elif isinstance(data, dict) and "outputs" in data:
             translated_text = data["outputs"][0].get("translation_text", "")
-
         else:
             raise HTTPException(500, "Invalid response from Hugging Face")
 
@@ -100,4 +107,3 @@ def translate(request: TranslationRequest, username: str = UserDep):
         "translated_text": translated_text,
         "direction": request.direction
     }
-
